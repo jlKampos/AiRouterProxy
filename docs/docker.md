@@ -201,6 +201,13 @@ dashboard and attestation work; upstream calls return `401` (expected — the du
 rejected by the provider). The dummy local key (`dummy`) is the one you use for the
 dashboard login.
 
+> **Important:** on a fresh `config/` there is **no `appsettings.Server.json`** — the dummy
+> values come from Compose's `${VAR:-dummy}` defaults, **not** from a file, and the
+> entrypoint does not create one. The dashboard and `/admin/*` keep accepting `dummy` until
+> you change the key: set real values below, or rotate with `genApiKey.ps1 -Write`
+> ([see Rotating the primary key](#rotating-the-primary-key-genapikeyps1)). The file is only
+> created when the dashboard saves something (Routes & Keys), which writes it into `config/`.
+
 For real keys, define them in the host environment, in a `.env` at the root (not versioned)
 or inline:
 
@@ -213,6 +220,91 @@ $env:AIROUTER_API_KEY='...'; $env:LOCAL_PROXY_KEY='...'; docker compose up -d
 ```
 
 The `.env` is in `.gitignore` and in `.dockerignore` — the keys never enter the image.
+
+### Changing the keys on an existing container
+
+`.env` / inline variables are read when Compose renders the file, so they only apply to the
+**next** `docker compose up -d` — Compose recreates the container with the new values, and a
+key edited in `.env` while the container is running has no effect until that happens.
+
+Example `.env` at the repo root (not versioned):
+
+```bash
+AIROUTER_API_KEY=sk-your-upstream-key
+LOCAL_PROXY_KEY=sk-your-local-key
+HOST_PORT=4000
+```
+
+```bash
+docker compose up -d   # recreates the container so the new env values are used
+```
+
+Verify which key the running proxy actually accepts (the local key) — from the **host**,
+where the port is published on `127.0.0.1` (see [Port](#port)); `curl` is not guaranteed
+inside the image (the Dockerfile only installs `openssl` and `gosu`):
+
+```bash
+curl -sk https://localhost:4000/admin/health -H "Authorization: Bearer <key>"
+```
+
+Use `localhost:<HOST_PORT>` if you configured a different `HOST_PORT`.
+
+`200` means the new value is active; `401` means the container still runs the old key —
+Compose may not have recreated the service: run `docker compose up -d` again (or
+`docker compose restart` on Docker Desktop for Windows, which sometimes keeps the old
+container) and, if it still answers `401`, `docker compose up -d --force-recreate`.
+
+### Can I change the local key from the dashboard?
+
+| Key | Value editable in the dashboard? | How to change |
+|---|---|---|
+| **Primary local key** (dashboard login, `/admin/*`) | **No** — the UI is write-only on values: it only shows hashes and edits labels/metadata (`SetLocalKeyLabel` / `UpdateKeyMeta`) | [Rotate with `genApiKey.ps1`](#rotating-the-primary-key-genapikeyps1) or set it in `.env` / the mounted `appsettings.Server.json` |
+| **Extra keys** (`Proxy:Keys:LocalKeys`, `/v1/*` **only**, no `/admin/*`) | **Yes** — add/remove in Routes & Keys | Dashboard (written to `config/`, hot reload) |
+| **Upstream key** (`AIROUTER_API_KEY` / `Proxy:Keys:UpstreamKey`) | **Yes** — Routes & Keys → "Global upstream key" → **Set** | Dashboard (written to `config/`, hot reload) |
+
+The primary local key has no value-editing UI at all: it is changed outside the dashboard,
+on the file or environment the proxy reads (see below).
+
+### Rotating the primary key (genApiKey.ps1)
+
+`scripts/genApiKey.ps1 -Write` rotates the primary local key on a given installation: it
+backs up the target `appsettings.Server.json` to `.bak`, writes the new
+`Proxy:Keys:LocalKey`, saves `LOCAL_KEY.txt` next to it for the client and immediately tests
+`https://localhost:4000/v1/models` with the new key. For the Windows service you point it at
+`C:\Services\AIRouterProxy`; for Docker you point it at the repo `config/` folder — the one
+mounted at `/config`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\genApiKey.ps1 -Write -DeployDir C:\path\to\repo\config
+```
+
+> **Prerequisite:** `-Write` requires `appsettings.Server.json` to **already exist** in the
+> target folder. The Docker entrypoint does **not** seed that file — it only seeds
+> `appsettings.json`, `routes.json` and `redaction.json` — so on a fresh `config/` the script
+> exits with `ERROR: could not find ...\config\appsettings.Server.json` before writing
+> anything. Create the file first: save any setting from the dashboard (Routes & Keys), which
+> writes `config/appsettings.Server.json`, or copy the safe example template
+> (`appsettings.Server.example.json`) into `config/` and edit it.
+
+Why that works:
+
+- The script writes `config/appsettings.Server.json` **on the host** — the file mounted at
+  `/config`, which **wins over the env vars**: `Program.cs` (`LoadProxyOptions`) only falls
+  back to `AIROUTER_API_KEY` / `LOCAL_PROXY_KEY` when the config value is empty, so a value
+  written by the script takes effect even when the same key is also set in `.env`.
+- `appsettings.Server.json` is loaded with `reloadOnChange: true` (the same file the
+  dashboard edits), so the new key is activated **without a restart**.
+- The script does **not** touch `.env` or any environment variable — it only edits the file
+  in the folder you gave it.
+- The key is **never printed**: the script only reports the length (46, `sk-` format) and the
+  SHA-256 hash; the actual value goes to the `LOCAL_KEY.txt` created next to the config.
+- It finishes by calling `/v1/models` expecting `200`. If it reports `401`, restart the
+  container (`docker compose restart`).
+
+> Small caveat: the script's test call does not pass `-k`, so against the entrypoint's
+> **self-signed** certificate it may print `000` (TLS failure) — that is not a key problem.
+> Verify with the `curl -sk` health check above (or `/v1/models`); a `200` with `-k`
+> confirms the rotation.
 
 ## Port
 
@@ -279,6 +371,9 @@ host processes.
   polling). Changes made in the dashboard are written to `/config` (visible on the host).
 - **Windows Desktop (Docker Desktop)**: less reliable — if a change is not picked up,
   restart the container (`docker compose restart`).
+- **Keys** (`appsettings.Server.json` — see [Keys](#keys)) *are* reloaded automatically
+  with `reloadOnChange: true`, so a key written by the dashboard or by
+  `genApiKey.ps1 -Write` is picked up without a restart.
 - `appsettings.json` and certificates require a restart.
 
 ## What works (v2.8.0)
@@ -321,6 +416,10 @@ docker exec -it airouterproxy sh   # shell inside the container (debug)
 ## Final note (security)
 
 `appsettings.Server.json` is **never** committed or published
-(`CopyToPublishDirectory=Never` in the csproj) and is excluded from the Docker build — the
-keys always enter through environment variables. The certificates are host files mounted at
-`config/` (or generated by the entrypoint on first start), never copied into the image.
+(`CopyToPublishDirectory=Never` in the csproj) and is excluded from the Docker build. Keys
+enter through environment variables (`.env`, inline) **or** through an `appsettings.Server.json`
+mounted on the host at `config/` — when the file exists, its values win over the env vars
+(`Program.cs` only falls back to `AIROUTER_API_KEY` / `LOCAL_PROXY_KEY` when the config value
+is empty). Either way it is a host-side file: it never enters the image. The certificates are
+host files mounted at `config/` (or generated by the entrypoint on first start), never copied
+into the image.
