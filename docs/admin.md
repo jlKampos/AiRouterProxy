@@ -56,21 +56,29 @@ proxy works fully without the dashboard and the JSON files remain the source of 
     default `extra #N` — saved via `PUT /admin/api/v1/local-keys/{hash}/label`. Labels are
     metadata (fingerprint -> name) in `data/key-meta.json`; the secret values never live there.
   - Upstream key: set/rotate the key used for the default upstream when no route matches.
+
+  ![Routes &amp; Keys — edit the route table (routes.json, hot-reloaded) and manage key references; key values are write-only](../images/proxy_routes_keys.png)
 - **Activity** (`/admin/ui/activity`) - per-request log. Every entry shows the **presented
   hash** (fingerprint of the key that made the request, so usage is attributable by owner
   without exposing keys); refused requests additionally show the **expected hash** (or
   `(multiple keys)` when several keys match and the presented value is ambiguous) and are
   highlighted in red.
+
+  ![Activity — in-memory request log (500 newest entries), metadata only: hashes, status, duration and redaction counts](../images/proxy_activity.png)
 - **Security** (`/admin/ui/security`) - redaction, inspection and rate-limit settings (the
   same knobs as `redaction.json`), with restore/rollback on failed reload. Five status cards
   (local keys, rate limit, redaction, forensics, inspection) show the **saved** state; the
   Redaction/Inspection/Forensics cards add `· unsaved` while the form differs from the file.
+
+  ![Security — redaction, inspection and rate-limit settings; five status cards show the saved state (local keys, rate limit, redaction, forensics, inspection)](../images/proxy_security.png)
 - **Settings** (`/admin/ui/settings`) - export / validate / import the whole config bundle
   (validation first, apply after) and reload with automatic rollback when reload fails.
 - **Attestation** (`/admin/ui/attestation`) - per-route endpoint cards (observed IP, SPKI, cert
   SHA-256, issuer, TLS version/cipher/ALPN, validity), the drift feed, the policy posture and
   the destructive actions (`Accept (pin)`, `Learn now`, `Clear pins`, `Clear drift` — each
   audited and re-authenticated with the primary local key).
+
+  ![Attestation — per-route endpoint cards (observed IP, SPKI, cert SHA-256, issuer, TLS version/cipher/ALPN, validity), the drift feed and the destructive actions](../images/proxy_attestation.png)
 
 ## Admin API (v1)
 

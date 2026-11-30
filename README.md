@@ -107,6 +107,28 @@ Full guide: [`docs/docker.md`](docs/docker.md).
    # {"status":"ok","version":"2.8.1","routes":N,"redactionEnabled":true,...}
    ```
 
+## Admin dashboard
+
+A Blazor dashboard served by the proxy itself at `https://<host>:4000/admin/ui`, protected by
+the **primary local key**. It is a *helper* — every write goes through the same config files the
+proxy hot-reloads, so the proxy works fully without it and the JSON files remain the source of truth.
+Full reference: [docs/admin.md](docs/admin.md).
+
+<table>
+  <tr>
+    <td><img src="images/proxy_routes_keys.png" alt="Routes &amp; Keys" width="100%" />
+        <p><em>Routes &amp; Keys — edit the route table (<code>routes.json</code>, hot-reloaded) and manage key references. Key values are write-only: they leave the browser once and are never shown again.</em></p></td>
+    <td><img src="images/proxy_security.png" alt="Security" width="100%" />
+        <p><em>Security — redaction, inspection and rate-limit settings (the same knobs as <code>redaction.json</code>). Five status cards show the saved state: local keys, rate limit, redaction, forensics, inspection.</em></p></td>
+  </tr>
+  <tr>
+    <td><img src="images/proxy_activity.png" alt="Activity" width="100%" />
+        <p><em>Activity — in-memory request log (500 newest entries), metadata only: hashes, status, duration and redaction counts. Keys and payloads never appear here.</em></p></td>
+    <td><img src="images/proxy_attestation.png" alt="Attestation" width="100%" />
+        <p><em>Attestation — per-route endpoint cards (observed IP, SPKI, cert SHA-256, issuer, TLS version/cipher/ALPN, validity), the drift feed and the destructive actions (Accept (pin), Learn now, Clear pins, Clear drift).</em></p></td>
+  </tr>
+</table>
+
 ## Why
 
 AiRouterProxy enforces that **secrets never leave the machine** - in personal and corporate
