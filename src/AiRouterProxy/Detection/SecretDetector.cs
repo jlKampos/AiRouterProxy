@@ -203,6 +203,17 @@ public static class SecretDetector
         @"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{28,}(?![A-Za-z0-9_-])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    /// <summary>
+    /// Multi-line candidate: runs of URL-safe segments joined ONLY by real line breaks
+    /// (LF/CRLF decoded from JSON escapes). Newlines are stripped before the
+    /// length/entropy/randomness checks, but the finding span keeps them so the whole
+    /// run (including the line breaks) is masked. A blank line ("\n\n") or any other
+    /// character still breaks the run, so prose wrapped across lines stays safe.
+    /// </summary>
+    private static readonly Regex LongStringMultiLineRegex = new(
+        @"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+(?:\r?\n[A-Za-z0-9_-]+)+(?![A-Za-z0-9_-])",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     // Hex-only tokens (git SHAs, UUID-like, hex secrets) max out at 17 distinct chars,
     // so they can never satisfy the wide-alphabet test below: they are excluded on purpose.
     private static readonly Regex HexOnlyRegex = new(
@@ -366,6 +377,32 @@ public static class SecretDetector
             }
 
             findings.Add(new SecretFinding(KindLongString, DetectorEntropy, m.Index, token.Length, Confidence.Medium));
+        }
+
+        // Multi-line runs (TDD regression 2026-12-09): a candidate split across real
+        // newlines must be evaluated as ONE token. Line breaks are removed before the
+        // checks; the finding span covers the whole run INCLUDING the newlines so the
+        // mask replaces the line breaks too.
+        var multiMatches = LongStringMultiLineRegex.Matches(text);
+        foreach (Match m in multiMatches)
+        {
+            var joined = m.Value.Replace("\r", "").Replace("\n", "");
+            if (joined.Length < LongStringMinLength)
+            {
+                continue;
+            }
+
+            if (ShannonEntropy(joined) < threshold)
+            {
+                continue;
+            }
+
+            if (!LooksRandom(joined))
+            {
+                continue;
+            }
+
+            findings.Add(new SecretFinding(KindLongString, DetectorEntropy, m.Index, m.Length, Confidence.Medium));
         }
     }
 

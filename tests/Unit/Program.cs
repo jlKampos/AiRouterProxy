@@ -41,6 +41,7 @@ class Program
         TestSummarize();
         TestNotices();
         TestExtendedDetection();
+        TestNewlineSplit();
         TestRedactionGaps();
         TestConfigPaths();
         TestEventLogUnavailable();
@@ -537,6 +538,59 @@ class Program
         var c1 = SecretRedactor.RedactJson(Bytes("{\"c\":\"api_key=\\\"4v_wJ9rLsbLcFvwOGCOIA5h10EGzD6ZD43UAFNG_bq4\\\"\"}"));
         CheckTrue("context+long not duplicated", () => c1.Changed && c1.Stats.ByKind.GetValueOrDefault("key_in_text") == 1
             && c1.Stats.ByKind.GetValueOrDefault("suspicious_key") == 0);
+    }
+
+    // --------------------------------------------------------------
+    // TDD regression: \n splitting long-string candidates (bypass)
+    // (confirmed 2026-12-09; must FAIL before the ScanEntropy fix)
+    // --------------------------------------------------------------
+    static void TestNewlineSplit()
+    {
+        // 36 chars, alta entropia, nao-hex, PARTIDOS em 3 linhas de 12 (LF)
+        var p1 = "QwErTyUiOpAs";
+        var p2 = "DfGhJkLzXcVb";
+        var p3 = "Nm1234567890";
+        var n1 = SecretRedactor.RedactJson(Bytes("{\"c\":\"tok " + p1 + "\\n" + p2 + "\\n" + p3 + " end\"}"));
+        CheckTrue("newlineSplit 36 alnum partido por LF e' mascarado", () => n1.Changed
+            && n1.Stats.ByKind.GetValueOrDefault("suspicious_key") == 1
+            && !Str(n1.Data).Contains(p1)
+            && !Str(n1.Data).Contains(p3));
+
+        // o mesmo com CRLF
+        var n2 = SecretRedactor.RedactJson(Bytes("{\"c\":\"tok " + p1 + "\\r\\n" + p2 + "\\r\\n" + p3 + " end\"}"));
+        CheckTrue("newlineSplit 36 alnum partido por CRLF e' mascarado", () => n2.Changed
+            && n2.Stats.ByKind.GetValueOrDefault("suspicious_key") == 1
+            && !Str(n2.Data).Contains(p2));
+
+        // formato conhecido partido: prefixo sk-proj- + LF + cauda 20 chars de alta entropia
+        var pfx = "sk" + "-proj-";
+        var t20 = "QwErTyUiOpAsDfGhJkLz";
+        var n3 = SecretRedactor.RedactJson(Bytes("{\"c\":\"tok " + pfx + "\\n" + t20 + " end\"}"));
+        CheckTrue("newlineSplit formato partido (cauda 20) mascarado com prefixo", () => n3.Changed
+            && !Str(n3.Data).Contains(pfx)
+            && !Str(n3.Data).Contains(t20));
+
+        // formato partido com cauda 30 chars (deve mascarar o run INTEIRO, incl. prefixo)
+        var t30a = "QwErTyUiOp";
+        var t30b = "AsDfGhJkLz";
+        var t30c = "XxVbN12AsD";
+        var t30 = t30a + t30b + t30c;
+        var n4 = SecretRedactor.RedactJson(Bytes("{\"c\":\"tok " + pfx + "\\n" + t30 + " end\"}"));
+        CheckTrue("newlineSplit formato partido (cauda 30) mascarado por inteiro", () => n4.Changed
+            && !Str(n4.Data).Contains(pfx)
+            && !Str(n4.Data).Contains(t30));
+
+        // Guardiaes anti-falso-positivo (ja passam hoje - nao podem regredir)
+        // palavra monotona 34 chars embrulhada em 2 linhas: entropia alta mas LooksRandom false
+        var w1 = "supercali";
+        var w2 = "fragilisticexpiali";
+        var w3 = "docious";
+        var g1 = SecretRedactor.RedactJson(Bytes("{\"c\":\"tok " + w1 + "\\n" + w2 + "\\n" + w3 + " end\"}"));
+        CheckTrue("fp monitor: palavra monotona embrulhada nao e' mascarada", () => !g1.Changed);
+
+        // fracos segmentos embrulhados (<28 chars unidos)
+        var g2 = SecretRedactor.RedactJson(Bytes("{\"c\":\"tok casa\\ncarro\\nnuvem fim\"}"));
+        CheckTrue("fp monitor: palavras curtas embrulhadas nao sao mascaradas", () => !g2.Changed);
     }
 
     // --------------------------------------------------------------
