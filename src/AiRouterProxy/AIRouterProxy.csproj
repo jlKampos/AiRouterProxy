@@ -7,7 +7,7 @@
     <RootNamespace>AIRouterProxy</RootNamespace>
     <AssemblyName>AIRouterProxy</AssemblyName>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
-    <Version>2.8.1</Version>
+    <Version>2.8.2</Version>
   </PropertyGroup>
 
   <ItemGroup>
