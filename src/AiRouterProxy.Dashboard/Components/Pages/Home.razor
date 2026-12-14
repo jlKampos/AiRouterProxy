@@ -85,6 +85,10 @@
                                     {
                                         <span class="up"><b>@e.Status</b></span>
                                     }
+                                    else if (e.Status == 499)
+                                    {
+                                        <span class="chip" style="--c: var(--amber);" title="Client closed the connection before the stream ended (normal with streaming clients such as OpenCode)"><i class="d"></i>@e.Status</span>
+                                    }
                                     else
                                     {
                                         <span class="down"><b>@e.Status</b></span>

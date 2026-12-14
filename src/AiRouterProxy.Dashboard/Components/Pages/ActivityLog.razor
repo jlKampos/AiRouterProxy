@@ -90,6 +90,10 @@
                                 {
                                     <span class="up"><b>@e.Status</b></span>
                                 }
+                                else if (e.Status == 499)
+                                {
+                                    <span class="chip" style="--c: var(--amber);" title="Client closed the connection before the stream ended (normal with streaming clients such as OpenCode)"><i class="d"></i>@e.Status</span>
+                                }
                                 else
                                 {
                                     <span class="down"><b>@e.Status</b></span>
@@ -144,6 +148,13 @@
         storing keys). The expected hash - shown only on refused authentication - is the fingerprint
         of the primary local key; with several local keys there is no single expected value, hence
         "(multiple keys)". A mismatch with a refused status means the caller used a key that is not valid.
+    </details>
+
+    <details class="note teal">
+        <summary>About HTTP 499</summary>
+        Status 499 means the client closed the connection before the end of the stream - usually expected
+        with streaming clients such as OpenCode (the response may already have been delivered in full).
+        It rarely reflects a proxy failure; check the Event Log for 'REQUEST ERROR' entries when in doubt.
     </details>
 </div>
 

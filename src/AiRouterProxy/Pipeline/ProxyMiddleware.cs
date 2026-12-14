@@ -531,7 +531,7 @@ public sealed class ProxyMiddleware
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
             finalStatus = 499;
-            _logger.LogWarning("Client connection closed | Id={Id} DurationMs={Duration}",
+            _logger.LogInformation("Client connection closed | Id={Id} DurationMs={Duration}",
                 requestId, startedAt.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
