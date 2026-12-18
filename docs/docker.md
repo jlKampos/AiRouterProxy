@@ -221,6 +221,27 @@ opencode
 export NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem"
 ```
 
+**The background service is affected too.** OpenCode's background service (the process the
+TUI talks to) starts before your terminal variables exist, so a shell `export` — or even a
+persistent profile change — never reaches it, and it keeps failing with
+`DEPTH_ZERO_SELF_SIGNED_CERT`. Set the variable for the service itself (as your normal user,
+no `sudo`; the PEM only needs to be readable by that user) and restart the service:
+
+```bash
+# mkcert CA on this machine
+opencode service set env NODE_EXTRA_CA_CERTS "$(mkcert -CAROOT)/rootCA.pem"
+opencode service restart
+
+# no mkcert: the repo's self-signed leaf (config/proxy-cert.pem, at the repo root)
+opencode service set env NODE_EXTRA_CA_CERTS <repo>/config/proxy-cert.pem
+opencode service restart
+```
+
+The restart is mandatory — the service only reads `NODE_EXTRA_CA_CERTS` when it starts. Both
+settings stay valid while the certificate (and the CA, in the mkcert case) does not change:
+regenerating the cert, or a new `mkcert -install`, means re-running the commands. Check what
+the service currently has with `opencode service env`.
+
 If, after the mkcert cert, the error changes from `DEPTH_ZERO_SELF_SIGNED_CERT` to
 `UNABLE_TO_VERIFY_LEAF_SIGNATURE` (or `unable to verify the first certificate`), the symptom
 is exactly that: the mkcert leaf is already being served, but the CA (`rootCA.pem`) is not

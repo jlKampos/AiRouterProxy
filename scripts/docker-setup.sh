@@ -392,6 +392,11 @@ EOF
  OpenCode / Node: run this BEFORE opening OpenCode (Node does not use the system store):
    export NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem"
    # then reopen your terminal (and OpenCode) - variables defined after start are not picked up
+
+ OpenCode service (fixes DEPTH_ZERO_SELF_SIGNED_CERT on the background service - the
+   service reads NODE_EXTRA_CA_CERTS at start, so set it for the service and restart):
+     opencode service set env NODE_EXTRA_CA_CERTS "$(mkcert -CAROOT)/rootCA.pem"
+     opencode service restart
 EOF
 elif [ "$HAS_CERT" -eq 0 ]; then
     cat <<'EOF'
@@ -404,12 +409,20 @@ elif [ "$HAS_CERT" -eq 0 ]; then
              b) for a quick test ONLY, disable TLS verification in the OpenCode process
                 (never for normal use):
                   export NODE_TLS_REJECT_UNAUTHORIZED=0
+             c) after the first start (when config/proxy-cert.pem exists), point the
+                OpenCode service at that self-signed leaf - valid while that cert is the
+                one being served (regenerated certs need re-running this):
+                  opencode service set env NODE_EXTRA_CA_CERTS "$REPO_ROOT/config/proxy-cert.pem"
+                  opencode service restart
 EOF
 else
     cat <<'EOF'
 
  Certificate: using the existing config/proxy-cert.pem + config/proxy-key.pem.
-             Install mkcert for a trusted CA and the NODE_EXTRA_CA_CERTS hint.
+             OpenCode's service: trust that leaf directly (while the cert does not
+             change - re-run after cert rotation):
+               opencode service set env NODE_EXTRA_CA_CERTS "$REPO_ROOT/config/proxy-cert.pem"
+               opencode service restart
 EOF
 fi
 
