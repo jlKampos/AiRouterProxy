@@ -59,8 +59,18 @@ chmod +x scripts/docker-setup.sh     # once (the exec bit is lost on Windows che
 ./scripts/docker-setup.sh
 ./scripts/docker-setup.sh --upstream-key sk-real --local-key sk-local --host-port 5000
 AIROUTER_API_KEY=sk-real LOCAL_PROXY_KEY=sk-local HOST_PORT=5000 ./scripts/docker-setup.sh
-./scripts/docker-setup.sh --skip-up     # only prepares folders/config (exports nothing)
+./scripts/docker-setup.sh --skip-up     # prepares folders/config only (still exports any keys/port you pass; no docker up)
+sudo ./scripts/docker-setup.sh          # as root: also fixes ACLs + installs the system trust
+sudo ./scripts/docker-setup.sh --no-fix-perms --no-trust-cert   # root, but skip both fixes
 ```
+
+On Linux, running the script **as root** (`sudo ./scripts/docker-setup.sh`) also fixes the
+host-side access and the TLS trust automatically (see [Linux permissions](#linux-permissions)
+and [System trust](#system-trust-update-ca-certificates)): it grants the invoking host user
+ACL write access on `config/`/`data/` with `setfacl` (ownership stays 1654) and installs
+`config/proxy-cert.pem` into the system trust store. Both are best-effort, only run when the
+script already runs as root (it **never** invokes `sudo` itself — without root it just
+prints the manual commands) and can be skipped with `--no-fix-perms` / `--no-trust-cert`.
 
 Both print at the end the URLs with the port that Compose actually resolved (read from
 `docker compose config`, so a `.env`/override already counts), the self-signed cert warning
@@ -126,6 +136,39 @@ docker compose restart
 If `config/` is not writable, the entrypoint warns (`mount config writable or provide the
 certs`) and exits with an error — in that case fix the permissions (see
 [Linux permissions](#linux-permissions)) or provide the PEM files manually.
+
+### System trust (update-ca-certificates)
+
+The system trust store decides what `curl`, `git` and most other CLI tools accept. The
+entrypoint's self-signed cert is never trusted there, so those tools fail with a TLS error
+on `https://localhost` unless you pass `-k`. To trust the proxy certificate system-wide,
+copy the **public** certificate into the distro trust store and refresh it:
+
+```bash
+# Debian / Ubuntu
+sudo cp config/proxy-cert.pem /usr/local/share/ca-certificates/airouter.crt
+sudo update-ca-certificates
+
+# Fedora / RHEL
+sudo cp config/proxy-cert.pem /etc/pki/ca-trust/source/anchors/airouter.crt
+sudo update-ca-trust
+```
+
+When run **as root**, `scripts/docker-setup.sh` does this automatically: it detects the
+store layout, copies the cert and refreshes the store, and reports it in the final summary.
+`--no-trust-cert` skips it; without root the script prints the exact commands to run.
+
+Notes:
+
+- **Only the public certificate (`proxy-cert.pem`) is copied** — the private key
+  (`proxy-key.pem`) never leaves `config/`.
+- The trust is valid only while the installed cert is the same one you copied: after
+  regenerating the certificate (mkcert or the entrypoint), re-run the script or re-copy the
+  `.crt` and refresh the store.
+- `curl` and most tools pick up the new store immediately; **browsers may need a restart**
+  to reload it.
+- `update-ca-certificates` is the Debian/Ubuntu variant; Fedora/RHEL uses
+  `update-ca-trust`.
 
 ## OpenCode / Node: DEPTH_ZERO_SELF_SIGNED_CERT
 
@@ -335,11 +378,20 @@ to the `app` user (UID 1654) via `gosu`. The `chown` is **conditional**:
   write in `config/`, nothing is changed.
 
 When that chown happens on a Linux host, the files in `config/` and `data/` become owned by
-**1654:1654** on the host — and your user can no longer edit them directly. Alternatives
-(in order of preference):
+**1654:1654** on the host — and your user can no longer edit them directly.
+
+`docker-setup.sh` automates option 1 below when you run it **as root**
+(`sudo ./scripts/docker-setup.sh`): it applies the `setfacl` commands with `-m` and `-d` —
+the default ACL also keeps the files the container creates later writable by your user —
+while the owner stays 1654. Opt out with `--no-fix-perms`; without root the script only
+prints the manual commands.
+
+Alternatives (in order of preference, also usable as a fallback when the automatic fix is
+not possible — no root, no `setfacl`, or an undetermined host user):
 
 ```bash
 # 1. ACLs: keep the 1654 owner and give yourself access without changing the owner
+#    (the same fix docker-setup.sh applies automatically when run as root)
 sudo setfacl -R -m u:$(id -u):rwX config data
 
 # 2. Edit the configuration through the dashboard (https://localhost:4000/admin/ui),
