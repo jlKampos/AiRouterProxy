@@ -212,6 +212,14 @@ public sealed class DashboardAdminService : IDashboardAdminService
             {
                 target["headers"] = headers.DeepClone();
             }
+
+            // forwardClientHeaders (v2.9.0): same null-preservation rule as headers -
+            // a draft without the list must not erase a stored one; an explicit empty
+            // list is not null and therefore replaces (and thereby clears) the node.
+            if (drafts[i].ForwardClientHeaders is null && SectionProp(old, "forwardClientHeaders") is { } fwd)
+            {
+                target["forwardClientHeaders"] = fwd.DeepClone();
+            }
         }
     }
 

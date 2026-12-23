@@ -95,6 +95,12 @@ public sealed class RouteOptions
     public Dictionary<string, string> Headers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Client request headers that may be forwarded verbatim to the upstream.
+    /// Reserved and previously-set headers are never forwarded. Empty/null = no forwarding (default compatible).
+    /// </summary>
+    public List<string> ForwardClientHeaders { get; set; } = new();
+
+    /// <summary>
     /// Optional per-route transport-attestation section (routes.json "transport").
     /// Null = the route inherits the global <see cref="ProxyOptions.Transport"/>.
     /// </summary>

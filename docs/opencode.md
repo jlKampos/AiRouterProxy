@@ -105,7 +105,8 @@ every request along the route.
      "name": "anthropic",
      "prefix": "/anthropic",                          // activates on /anthropic/...
      "upstream": "https://api.anthropic.com",
-     "headers": { "anthropic-version": "2023-06-01" } // required by the Anthropic API
+     "headers": { "anthropic-version": "2023-06-01" },// required by the Anthropic API
+     "forwardClientHeaders": ["anthropic-beta"]       // per-request client header copied verbatim
    }
    ```
    Only the upstream key is filled **server-side** — `appsettings.Server.json`

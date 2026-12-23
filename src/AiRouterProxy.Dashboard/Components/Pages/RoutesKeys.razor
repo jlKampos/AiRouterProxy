@@ -82,9 +82,9 @@
                         <tr>
                             <td colspan="9" style="padding: 0;">
                                 <details class="note" style="margin: 8px 12px;">
-                                    <summary>Headers (@row.Headers.Count) &middot; transport @(row.HasTransport ? "configured" : "none")</summary>
+                                    <summary>Headers (@row.Headers.Count) &middot; forward (@row.ForwardNameCount) &middot; transport @(row.HasTransport ? "configured" : "none")</summary>
 
-                                    <div class="head-desc" style="margin: 0 0 6px 0;"><b>Static headers</b> - merged into every request on this route. Reserved names (Authorization, Content-Type, Content-Length, Transfer-Encoding, Accept, Host, Connection) are rejected on save.</div>
+                                    <div class="head-desc" style="margin: 0 0 6px 0;"><b>Static headers</b> - merged into every request on this route. Reserved names (Authorization, Content-Type, Content-Length, Transfer-Encoding, Accept, Host, Connection, Cookie, Proxy-Authorization, TE, Trailer, Upgrade, Keep-Alive) are rejected on save.</div>
                                     @if (row.Headers.Count == 0)
                                     {
                                         <div class="hint" style="margin-bottom: 8px;">No headers on this route.</div>
@@ -103,6 +103,9 @@
                                         }
                                     }
                                     <button class="btn ghost small" type="button" @onclick="() => { row.Headers.Add(new HeaderRow()); row.HeadersTouched = true; }">+ Add header</button>
+
+                                    <div class="head-desc" style="margin: 18px 0 6px 0;"><b>Forward client headers</b> - names of client request headers copied verbatim to the upstream, one per line (e.g. <code>anthropic-beta</code>). The whitelist is an admin decision: only the listed names are ever copied, everything else stays on the client. Reserved names (Authorization, Content-Type, Content-Length, Transfer-Encoding, Accept, Host, Connection, Cookie, Proxy-Authorization, TE, Trailer, Upgrade, Keep-Alive) are never copied; static headers above always win; multiple client values are joined with ','. Empty = current behaviour (nothing extra is forwarded; <code>x-request-id</code> is always forwarded by the proxy anyway).</div>
+                                    <textarea rows="3" class="cell-input wide mono-cell" aria-label="Client headers to forward (one per line)" @bind="row.ForwardClientHeaders" @bind:after="() => row.ForwardHeadersTouched = true" placeholder="anthropic-beta"></textarea>
 
                                     <div class="head-desc" style="margin: 18px 0 6px 0;"><b>Transport policy</b> - per-route attestation section. Only <b>Enabled</b> inherits the global switch; an empty Enforce becomes observe, an empty Grace becomes 7 days, an empty Probe disables probing, and empty Pins/Expected IPs add no constraint. Editing any field creates the section; a route without one stays without one. Set Enabled to off to disable the policy without removing it.</div>
                                     <div class="form-line" style="margin-bottom: 6px;">
@@ -632,6 +635,10 @@
         public string MaxBody = string.Empty;
         public List<HeaderRow> Headers = new();
 
+        // Names of client headers to forward verbatim (one per line/space-separated).
+        // Split on save through SplitForwardHeaders; the count drives the details summary.
+        public string ForwardClientHeaders = string.Empty;
+
         // Name the row had when it was loaded from routes.json. The server preserves the
         // optional sections by route NAME, so a rename must resend them (see OnNameChanged).
         public string OriginalName = string.Empty;
@@ -642,6 +649,13 @@
         // changed elsewhere. Removing the last header still sets it, so "clear every header"
         // sends {}.
         public bool HeadersTouched;
+
+        // Mirrors HeadersTouched for the forwardClientHeaders list: an untouched row sends
+        // null and the server preserves the stored list; an explicit empty editor clears it.
+        public bool ForwardHeadersTouched;
+
+        /// <summary>Number of parsed forward-header names - shown in the details summary.</summary>
+        public int ForwardNameCount => SplitForwardHeaders(ForwardClientHeaders).Count;
 
         // True when the route already has a transport section or the operator edited one of
         // its fields. Drives the "configured" label only - the draft carries the section when
@@ -671,6 +685,10 @@
             Headers = v.Headers is { Count: > 0 }
                 ? v.Headers.Select(h => new HeaderRow { Name = h.Key, Value = h.Value }).ToList()
                 : new List<HeaderRow>(),
+            ForwardClientHeaders = v.ForwardClientHeaders is { Count: > 0 }
+                ? string.Join(" ", v.ForwardClientHeaders)
+                : string.Empty,
+            ForwardHeadersTouched = false,
             Transport = TransportRow.From(v.Transport),
             HasTransport = v.Transport is not null,
             TransportTouched = false,
@@ -691,6 +709,11 @@
             if (Headers.Count > 0)
             {
                 HeadersTouched = true;
+            }
+
+            if (ForwardNameCount > 0)
+            {
+                ForwardHeadersTouched = true;
             }
 
             if (HasTransport)
@@ -715,7 +738,8 @@
             RequestTimeoutMs: int.TryParse(TimeoutMs, out var t) ? Math.Max(0, t) : 0,
             MaxBodySize: long.TryParse(MaxBody, out var mb) ? Math.Max(0, mb) : 0,
             Headers: HeadersTouched ? BuildHeaders() : null,
-            Transport: TransportTouched ? Transport.ToDraft() : null);
+            Transport: TransportTouched ? Transport.ToDraft() : null,
+            ForwardClientHeaders: ForwardHeadersTouched ? SplitForwardHeaders(ForwardClientHeaders) : null);
 
         /// <summary>
         /// Concrete dictionary built from the edited rows (an empty dictionary clears the
@@ -745,6 +769,16 @@
             => string.IsNullOrWhiteSpace(text)
                 ? new List<string>()
                 : text.Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+        /// <summary>
+        /// Splits the forward-header editor into names: newlines, spaces, commas and
+        /// semicolons all count as separators, so both "one per line" and "space separated"
+        /// input styles work. Whitespace-only input -> empty list (explicit "forward none").
+        /// </summary>
+        internal static List<string> SplitForwardHeaders(string? text)
+            => string.IsNullOrWhiteSpace(text)
+                ? new List<string>()
+                : text.Split(new[] { '\r', '\n', ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
     }
 
     private sealed class HeaderRow

@@ -413,6 +413,12 @@ public sealed class ProxyMiddleware
         // Accept...) that the proxy injects itself are never overridden.
         RouteHeaders.Apply(upstreamRequest, activeRoute?.Headers);
 
+        // Per-route client-header forwarding (routes.json "forwardClientHeaders"):
+        // copies the listed client request headers verbatim to the upstream (fail-closed
+        // whitelist - reserved/injected headers and empty values are never forwarded, and
+        // static headers already applied above win). Missing/empty list = no forwarding.
+        RouteHeaders.ApplyClientForwarding(upstreamRequest, context.Request.Headers, activeRoute?.ForwardClientHeaders);
+
         upstreamRequest.Headers.TryAddWithoutValidation("Authorization", "Bearer " + upstreamKey);
 
         var accept = context.Request.Headers.Accept.ToString();

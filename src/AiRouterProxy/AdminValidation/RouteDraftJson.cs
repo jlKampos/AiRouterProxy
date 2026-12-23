@@ -65,6 +65,20 @@ public static class RouteDraftJson
             node["transport"] = transport;
         }
 
+        // forwardClientHeaders: written only when the draft carries the list. Null means
+        // "not supplied" (the admin service merges the existing routes.json node); an
+        // explicit empty list means the operator cleared it and nothing is forwarded.
+        if (draft.ForwardClientHeaders is { } forwardList)
+        {
+            var forward = new JsonArray();
+            foreach (var name in forwardList)
+            {
+                forward.Add(name);
+            }
+
+            node["forwardClientHeaders"] = forward;
+        }
+
         return node;
     }
 
@@ -95,6 +109,15 @@ public static class RouteDraftJson
             headers[name] = value;
         }
 
+        // forwardClientHeaders is always present in the GET shape (empty array when the
+        // route has none) so a GET -> PUT round-trip is semantically equivalent and the
+        // UI editor always has a list to pre-fill.
+        var forward = new JsonArray();
+        foreach (var name in draft.SafeForwardClientHeaders)
+        {
+            forward.Add(name);
+        }
+
         return new JsonObject
         {
             ["name"] = draft.Name,
@@ -106,6 +129,7 @@ public static class RouteDraftJson
             ["maxBodySize"] = draft.MaxBodySize,
             ["headers"] = headers,
             ["transport"] = BuildTransportNode(draft.Transport),
+            ["forwardClientHeaders"] = forward,
         };
     }
 
@@ -182,7 +206,10 @@ public static class RouteDraftJson
             route.Headers is { Count: > 0 }
                 ? new Dictionary<string, string>(route.Headers, StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-            FromTransportOptions(route.Transport));
+            FromTransportOptions(route.Transport),
+            route.ForwardClientHeaders is { Count: > 0 }
+                ? new List<string>(route.ForwardClientHeaders)
+                : new List<string>());
     }
 
     /// <summary>

@@ -483,6 +483,11 @@ static void ValidateRoutes(ProxyOptions options)
         // Invalid values are ignored with a warning - a bad section must never crash the
         // proxy or fail the route table (the transport feature is off by default anyway).
         ValidateRouteTransport(route);
+
+        // Optional "forwardClientHeaders" section: light validation only (warnings, never
+        // a crash), mirroring the transport section's policy. The dashboard-side
+        // validation (RouteValidator) is stricter: reserved names are errors on save.
+        ValidateRouteForwardHeaders(route);
     }
 }
 
@@ -531,6 +536,46 @@ static void ValidateRouteTransport(AIRouterProxy.RouteOptions route)
         if (!IsPinLike(pin))
         {
             Console.WriteLine($"[WARNING] Route '{route.Name}': transport.pin '{pin}' is not a hex/base64url hash - ignored.");
+        }
+    }
+}
+
+/// <summary>
+/// Light validation of the optional per-route "forwardClientHeaders" list. Bad names are
+/// ignored with a warning (never a crash, never a failed route table), matching the
+/// transport section's policy. The dashboard-side validation (RouteValidator) is stricter:
+/// reserved names block the save there.
+/// </summary>
+static void ValidateRouteForwardHeaders(AIRouterProxy.RouteOptions route)
+{
+    var names = route.ForwardClientHeaders;
+    if (names is not { Count: > 0 })
+    {
+        return;
+    }
+
+    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var name in names)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            Console.WriteLine($"[WARNING] Route '{route.Name}': forwardClientHeaders contains an empty name - ignored.");
+            continue;
+        }
+
+        if (RouteHeaders.Reserved.Contains(name))
+        {
+            Console.WriteLine($"[WARNING] Route '{route.Name}': forwardClientHeaders name '{name}' is reserved (the proxy injects it itself) - ignored.");
+        }
+
+        if (string.Equals(name, "x-request-id", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine($"[WARNING] Route '{route.Name}': forwardClientHeaders 'x-request-id' is always forwarded by the proxy - redundant entry.");
+        }
+
+        if (!seen.Add(name))
+        {
+            Console.WriteLine($"[WARNING] Route '{route.Name}': forwardClientHeaders name '{name}' is duplicated - ignored.");
         }
     }
 }

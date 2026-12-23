@@ -28,7 +28,8 @@ public sealed record RouteView(
     int RequestTimeoutMs,
     long MaxBodySize,
     IReadOnlyDictionary<string, string>? Headers = null,
-    RouteTransportDraft? Transport = null);
+    RouteTransportDraft? Transport = null,
+    IReadOnlyList<string>? ForwardClientHeaders = null);
 
 /// <summary>Proxy-level route defaults: values inherited by routes whose own timeout/max body is 0.</summary>
 public sealed record RouteDefaultsView(
@@ -107,6 +108,8 @@ public sealed record AdminResult(
 /// <see cref="Headers"/> null means "not supplied" (the server preserves the existing
 /// routes.json node); an empty dictionary is an explicit "remove every header".
 /// <see cref="Transport"/> null means "no per-route section supplied" (also preserved).
+/// <see cref="ForwardClientHeaders"/> null means "not supplied" (the existing routes.json
+/// list is preserved); an empty list is an explicit "forward nothing".
 /// </summary>
 public sealed record RouteDraft(
     string Name,
@@ -117,10 +120,12 @@ public sealed record RouteDraft(
     int RequestTimeoutMs = 0,
     long MaxBodySize = 0,
     Dictionary<string, string>? Headers = null,
-    RouteTransportDraft? Transport = null)
+    RouteTransportDraft? Transport = null,
+    List<string>? ForwardClientHeaders = null)
 {
     public List<string> SafePaths => AllowedPaths ?? new List<string>();
     public Dictionary<string, string> SafeHeaders => Headers ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    public List<string> SafeForwardClientHeaders => ForwardClientHeaders ?? new List<string>();
 }
 
 /// <summary>

@@ -10,8 +10,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AiRouterProxy.AdminPersistence;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using AIRouterProxy;
 
 class Program
@@ -64,6 +66,7 @@ class Program
         TestRouting();
         TestInspectionPolicy();
         TestRouteHeaders();
+        TestForwardClientHeaders();
         TestRouteMaxBodySize();
         TestTransportStore();
         TestBaselineStore();
@@ -110,6 +113,115 @@ class Program
         RouteHeaders.Apply(none, null);
         RouteHeaders.Apply(none, new Dictionary<string, string>());
         CheckTrue("route headers null/empty no-op", () => none.Headers.Count() == 0);
+    }
+
+    // --------------------------------------------------------------
+    // ForwardClientHeaders (routes.json "forwardClientHeaders", v2.9.0): client request
+    // headers copied verbatim to the upstream by whitelist. Fail-closed: reserved names,
+    // empty names/values and x-request-id are never forwarded; static route headers
+    // already on the request win; multiple client values are joined with ','.
+    // --------------------------------------------------------------
+    static void TestForwardClientHeaders()
+    {
+        // 1) Whitelisted names are copied case-insensitively: list "Anthropic-Beta" matches
+        //    the client's "anthropic-beta".
+        var client1 = new HeaderDictionary
+        {
+            ["anthropic-beta"] = "messages-2024-11-15",
+        };
+        var req1 = new HttpRequestMessage(HttpMethod.Post, "http://upstream/v1/messages");
+        RouteHeaders.ApplyClientForwarding(req1, client1, new List<string> { "Anthropic-Beta" });
+        CheckTrue("forward: client header copied case-insensitively", () =>
+            req1.Headers.TryGetValues("anthropic-beta", out var ab) && string.Join(",", ab) == "messages-2024-11-15");
+
+        // 2) Multiple client values are joined with ','.
+        var client2 = new HeaderDictionary { ["x-tenant"] = new StringValues(new[] { "a", "b" }) };
+        var req2 = new HttpRequestMessage(HttpMethod.Post, "http://upstream/v1/messages");
+        RouteHeaders.ApplyClientForwarding(req2, client2, new List<string> { "x-tenant" });
+        CheckTrue("forward: multiple client values joined with ','", () =>
+            req2.Headers.TryGetValues("x-tenant", out var xt) && string.Join(",", xt) == "a,b");
+
+        // 3) Empty / whitespace-only values are not forwarded.
+        var client3 = new HeaderDictionary
+        {
+            ["x-empty"] = string.Empty,
+            ["x-blank"] = "   ",
+            ["x-mixed"] = new StringValues(new[] { "ok", "", " " }),
+        };
+        var req3 = new HttpRequestMessage(HttpMethod.Get, "http://upstream/x");
+        RouteHeaders.ApplyClientForwarding(req3, client3, new List<string> { "x-empty", "x-blank", "x-mixed" });
+        CheckTrue("forward: empty/whitespace values not forwarded", () =>
+            !req3.Headers.Contains("x-empty")
+            && !req3.Headers.Contains("x-blank")
+            && req3.Headers.TryGetValues("x-mixed", out var xm) && string.Join(",", xm) == "ok");
+
+        // 4) Reserved names (Authorization) are never copied even when listed and present.
+        var client4 = new HeaderDictionary { ["authorization"] = "Bearer client-secret" };
+        var req4 = new HttpRequestMessage(HttpMethod.Get, "http://upstream/x");
+        RouteHeaders.ApplyClientForwarding(req4, client4, new List<string> { "Authorization" });
+        CheckTrue("forward: reserved name never copied", () => !req4.Headers.Contains("Authorization"));
+
+        // 5) Headers already present on the upstream win: a static route header applied
+        //    first must not be overwritten by the client.
+        var client5 = new HeaderDictionary { ["x-tenant"] = "client" };
+        var req5 = new HttpRequestMessage(HttpMethod.Get, "http://upstream/x");
+        RouteHeaders.Apply(req5, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["x-tenant"] = "static" });
+        RouteHeaders.ApplyClientForwarding(req5, client5, new List<string> { "x-tenant" });
+        CheckTrue("forward: static route headers win over client", () =>
+            req5.Headers.TryGetValues("x-tenant", out var t5) && string.Join(",", t5) == "static");
+
+        // 6) x-request-id in the list is ignored by the helper (the middleware handles it
+        //    separately, after the forwarding step).
+        var client6 = new HeaderDictionary { ["x-request-id"] = "abc-123" };
+        var req6 = new HttpRequestMessage(HttpMethod.Get, "http://upstream/x");
+        RouteHeaders.ApplyClientForwarding(req6, client6, new List<string> { "x-request-id" });
+        CheckTrue("forward: x-request-id ignored", () => !req6.Headers.Contains("x-request-id"));
+
+        // 7) Null/absent/empty list -> total no-op.
+        var client7 = new HeaderDictionary { ["x-tenant"] = "v" };
+        var req7 = new HttpRequestMessage(HttpMethod.Get, "http://upstream/x");
+        RouteHeaders.ApplyClientForwarding(req7, client7, null);
+        RouteHeaders.ApplyClientForwarding(req7, client7, new List<string>());
+        RouteHeaders.ApplyClientForwarding(null, client7, new List<string> { "x-tenant" });
+        RouteHeaders.ApplyClientForwarding(req7, null, new List<string> { "x-tenant" });
+        CheckTrue("forward: null/empty list no-op", () => req7.Headers.Count() == 0);
+
+        // 8) Empty/whitespace names in the list are skipped without exceptions; duplicated
+        //    entries (any casing) forward a single copy.
+        var client8 = new HeaderDictionary { ["x-dup"] = "v1" };
+        var req8 = new HttpRequestMessage(HttpMethod.Get, "http://upstream/x");
+        RouteHeaders.ApplyClientForwarding(req8, client8, new List<string> { "", "   ", "x-dup", "X-DUP", "x-dup" });
+        CheckTrue("forward: empty names skipped, duplicates copied once", () =>
+            req8.Headers.TryGetValues("x-dup", out var dup) && dup.Count() == 1 && string.Join(",", dup) == "v1");
+
+        // 9) Static route headers win across casing: a static "X-Tenant" must keep its
+        //    value even when the whitelist lists "x-tenant" and the client sent "client".
+        var client9 = new HeaderDictionary { ["x-tenant"] = "client" };
+        var req9 = new HttpRequestMessage(HttpMethod.Get, "http://upstream/x");
+        RouteHeaders.Apply(req9, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["X-Tenant"] = "static" });
+        RouteHeaders.ApplyClientForwarding(req9, client9, new List<string> { "x-tenant" });
+        CheckTrue("forward: static wins across casing (X-Tenant vs x-tenant)", () =>
+            req9.Headers.TryGetValues("x-tenant", out var t9) && t9.Count() == 1 && string.Join(",", t9) == "static");
+
+        // 10) AlreadyPresent also covers request.Content.Headers: a content header already
+        //     on the upstream request is never overwritten or duplicated from the client.
+        var client10 = new HeaderDictionary { ["x-svc"] = "client-v" };
+        var req10 = new HttpRequestMessage(HttpMethod.Post, "http://upstream/x")
+        {
+            Content = new ByteArrayContent(Array.Empty<byte>()),
+        };
+        req10.Content.Headers.TryAddWithoutValidation("x-svc", "svc-a");
+        RouteHeaders.ApplyClientForwarding(req10, client10, new List<string> { "x-svc" });
+        CheckTrue("forward: content header on upstream already present wins", () =>
+            !req10.Headers.Contains("x-svc")
+            && req10.Content.Headers.TryGetValues("x-svc", out var svc) && string.Join(",", svc) == "svc-a");
+
+        // 11) A whitelist name with inner spaces is a no-op: it never matches a real
+        //     client header, so TryAddWithoutValidation is never reached (no exception).
+        var client11 = new HeaderDictionary { ["x-ok"] = "v" };
+        var req11 = new HttpRequestMessage(HttpMethod.Get, "http://upstream/x");
+        RouteHeaders.ApplyClientForwarding(req11, client11, new List<string> { "my header" });
+        CheckTrue("forward: whitelist name with inner space is a no-op", () => req11.Headers.Count() == 0);
     }
 
     static void TestRouteMaxBodySize()

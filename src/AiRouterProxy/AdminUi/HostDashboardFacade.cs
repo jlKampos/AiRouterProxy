@@ -119,7 +119,10 @@ public sealed class HostDashboardFacade : IDashboardFacade
                 r.Headers is { Count: > 0 }
                     ? new Dictionary<string, string>(r.Headers, StringComparer.OrdinalIgnoreCase)
                     : null,
-                RouteDraftJson.FromTransportOptions(r.Transport));
+                RouteDraftJson.FromTransportOptions(r.Transport),
+                r.ForwardClientHeaders is { Count: > 0 }
+                    ? new List<string>(r.ForwardClientHeaders)
+                    : null);
         }).ToList();
     }
 
