@@ -75,6 +75,7 @@ class Program
         TestRouteDraftProjection();
         TestRouteRenamePreservesSections();
         TestRouteSavePreserves();
+        TestRouteForwardClientHeaders();
         TestKeyValidator();
         TestSecurityValidator();
         TestSecurityValidatorForensics();
@@ -2728,6 +2729,125 @@ class Program
             created.Ok && File.Exists(Path.Combine(cfgNoFile, "routes.json")));
         CheckTrue("route-save: missing routes.json yields no transport/headers", () =>
             RouteAt(cfgNoFile)?["transport"] is null && RouteAt(cfgNoFile)?["headers"] is null);
+    }
+
+    // --------------------------------------------------------------
+    // forwardClientHeaders (v2.9.0): validator rules (reserved/empty are errors,
+    // x-request-id and duplicates are warnings - the kernel dedupes), the JSON round-trip
+    // (draft -> routes.json -> GET) and the merge preservation (null list keeps the stored
+    // node, explicit empty list clears it).
+    // --------------------------------------------------------------
+    static void TestRouteForwardClientHeaders()
+    {
+        var known = new HashSet<string>(StringComparer.Ordinal) { "ref-a" };
+        var configured = new HashSet<string>(StringComparer.Ordinal) { "ref-a" };
+
+        RouteDraft Make(List<string>? fwd = null)
+            => new("fwd", "/fwd", "https://api.example.com", "", null, 0, 0, null, null, fwd);
+
+        // Validator: empty and reserved names are errors; x-request-id and duplicates warn.
+        RouteValidator.Validate(new[] { Make(fwd: new List<string> { "" }) }, known, out var emptyErrors, out _, configured);
+        CheckTrue("fwd-val: empty name is an error", () =>
+            emptyErrors.Any(e => e.Contains("must not be empty", StringComparison.OrdinalIgnoreCase)));
+
+        RouteValidator.Validate(new[] { Make(fwd: new List<string> { "Authorization" }) }, known, out var reservedErrors, out _, configured);
+        CheckTrue("fwd-val: reserved name is an error", () =>
+            reservedErrors.Any(e => e.Contains("reserved", StringComparison.OrdinalIgnoreCase)));
+
+        RouteValidator.Validate(new[] { Make(fwd: new List<string> { "x-request-id" }) }, known, out var ridErrors, out var ridWarnings, configured);
+        CheckTrue("fwd-val: x-request-id warns, not an error", () =>
+            ridErrors.Count == 0 && ridWarnings.Any(w => w.Contains("x-request-id", StringComparison.OrdinalIgnoreCase)));
+
+        RouteValidator.Validate(new[] { Make(fwd: new List<string> { "anthropic-beta", "anthropic-beta", "X-Tenant" }) }, known, out var fwdErrors, out var fwdWarnings, configured);
+        CheckTrue("fwd-val: valid names not errors; duplicates warn", () =>
+            fwdErrors.Count == 0
+            && fwdWarnings.Any(w => w.Contains("listed more than once", StringComparison.OrdinalIgnoreCase)));
+
+        static JsonObject? RouteAt(string cfg)
+            => AtomicJsonWriter.Load(Path.Combine(cfg, "routes.json")) is JsonObject root
+               && root["Proxy"] is JsonObject proxy
+               && proxy["Routes"] is JsonArray array
+               && array.Count > 0
+               && array[0] is JsonObject route
+                ? route
+                : null;
+
+        // Round-trip: a draft with the list writes "forwardClientHeaders" to routes.json.
+        var (svc, _, cfg) = MakeService(NewOptions());
+        var draft = new RouteDraft("anthropic", "/anthropic", "https://api.anthropic.com", "", null, 0, 0,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["anthropic-version"] = "2023-06-01" },
+            null,
+            new List<string> { "anthropic-beta" });
+        var saved = svc.ApplyRoutes(new List<RouteDraft> { draft });
+        var savedRoute = RouteAt(cfg);
+        CheckTrue("fwd-save: draft with list writes the array", () =>
+            saved.Ok
+            && savedRoute?["forwardClientHeaders"] is JsonArray fa
+            && fa.Count == 1
+            && fa[0]?.GetValue<string>() == "anthropic-beta");
+
+        // GET shape: the array is always present; empty when the route has none.
+        var get = RouteDraftJson.ToAdminJson(draft);
+        CheckTrue("fwd-get: array is always present with the names", () =>
+            get["forwardClientHeaders"] is JsonArray ga && ga.Count == 1 && ga[0]?.GetValue<string>() == "anthropic-beta");
+
+        var plainDraft = RouteDraftJson.FromRouteOptions(new RouteOptions
+        {
+            Name = "openai",
+            Prefix = "/openai",
+            Upstream = "https://api.openai.com",
+            KeyRef = "openai-main",
+        });
+        var plainJson = RouteDraftJson.ToAdminJson(plainDraft);
+        CheckTrue("fwd-get: route without the field yields an empty array", () =>
+            plainJson["forwardClientHeaders"] is JsonArray pa && pa.Count == 0);
+
+        // GET -> PUT round-trip: reading a stored list and saving it again keeps it.
+        var (svcRt, _, cfgRt) = MakeService(NewOptions());
+        File.WriteAllText(Path.Combine(cfgRt, "routes.json"),
+            "{\"Proxy\":{\"Routes\":[{\"name\":\"anthropic\",\"prefix\":\"/anthropic\"," +
+            "\"upstream\":\"https://api.anthropic.com\",\"keyRef\":\"\",\"allowedPaths\":[]," +
+            "\"forwardClientHeaders\":[\"anthropic-beta\"]}]}}");
+        var fromDisk = RouteDraftJson.FromRouteOptions(ConfigFileReader.ReadRoutes(cfgRt)![0]);
+        var rtSaved = svcRt.ApplyRoutes(new List<RouteDraft> { fromDisk });
+        var rtRoute = RouteAt(cfgRt);
+        CheckTrue("fwd-roundtrip: GET -> PUT keeps the list", () =>
+            rtSaved.Ok
+            && rtRoute?["forwardClientHeaders"] is JsonArray rta
+            && rta.Count == 1
+            && rta[0]?.GetValue<string>() == "anthropic-beta");
+
+        // Merge preservation: a draft with ForwardClientHeaders = null must NOT erase the
+        // stored list; an explicit empty list clears it.
+        var seed =
+            "{\"Proxy\":{\"Routes\":[{\"name\":\"anthropic\",\"prefix\":\"/anthropic\"," +
+            "\"upstream\":\"https://api.anthropic.com\",\"keyRef\":\"\",\"allowedPaths\":[]," +
+            "\"headers\":{\"anthropic-version\":\"2023-06-01\"}," +
+            "\"forwardClientHeaders\":[\"anthropic-beta\"]}]}}";
+
+        var (svcKeep, _, cfgKeep) = MakeService(NewOptions());
+        File.WriteAllText(Path.Combine(cfgKeep, "routes.json"), seed);
+        var kept = svcKeep.ApplyRoutes(new List<RouteDraft>
+        {
+            new("anthropic", "/anthropic", "https://api.anthropic.com", "", null, 0, 0, null, null, null),
+        });
+        var keptRoute = RouteAt(cfgKeep);
+        CheckTrue("fwd-save: null list preserves the stored list", () =>
+            kept.Ok
+            && keptRoute?["forwardClientHeaders"] is JsonArray ka
+            && ka.Count == 1
+            && ka[0]?.GetValue<string>() == "anthropic-beta");
+
+        var (svcClear, _, cfgClear) = MakeService(NewOptions());
+        File.WriteAllText(Path.Combine(cfgClear, "routes.json"), seed);
+        var cleared = svcClear.ApplyRoutes(new List<RouteDraft>
+        {
+            new("anthropic", "/anthropic", "https://api.anthropic.com", "", null, 0, 0, null, null, new List<string>()),
+        });
+        var clearedRoute = RouteAt(cfgClear);
+        CheckTrue("fwd-save: explicit empty list clears the stored list", () =>
+            cleared.Ok
+            && clearedRoute?["forwardClientHeaders"] is JsonArray cl && cl.Count == 0);
     }
 
     static void TestAttestationAdmin()

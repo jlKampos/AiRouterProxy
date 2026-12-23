@@ -101,6 +101,36 @@ public static class RouteValidator
                 }
             }
 
+            // forwardClientHeaders (v2.9.0): a client-header whitelist. Same reserved-name
+            // rule as static headers (the kernel never copies what the proxy injects itself);
+            // "x-request-id" is already always forwarded, so listing it only warns. Duplicates
+            // warn (the kernel dedupes, so the extra entry is redundant) - mirroring the
+            // startup validation in Program.ValidateRouteForwardHeaders.
+            var seenForwarded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var forwardedName in route.SafeForwardClientHeaders)
+            {
+                if (string.IsNullOrWhiteSpace(forwardedName))
+                {
+                    errors.Add($"Route '{NameOf(route)}': forwardClientHeaders: header names must not be empty.");
+                    continue;
+                }
+
+                if (!seenForwarded.Add(forwardedName))
+                {
+                    warnings.Add($"Route '{NameOf(route)}': forwardClientHeaders: header '{forwardedName}' is listed more than once (any casing) - the kernel dedupes, the entry is redundant.");
+                }
+
+                if (RouteHeaders.Reserved.Contains(forwardedName))
+                {
+                    errors.Add($"Route '{NameOf(route)}': forwardClientHeaders: header '{forwardedName}' is reserved (the proxy injects it itself).");
+                }
+
+                if (string.Equals(forwardedName, "x-request-id", StringComparison.OrdinalIgnoreCase))
+                {
+                    warnings.Add($"Route '{NameOf(route)}': forwardClientHeaders: 'x-request-id' is always forwarded by the proxy - the entry is redundant.");
+                }
+            }
+
             var keyRef = route.KeyRef;
             if (!string.IsNullOrEmpty(keyRef))
             {

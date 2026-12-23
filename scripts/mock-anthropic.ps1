@@ -171,6 +171,25 @@ try {
         Write-Host ("-> POST /v1/messages  anthropic-version={0}  model={1}  stream={2}  auth={3}...  bytes={4}{5}" -f `
             $version, $model, $stream, $authTail, $rawLen, $(if ($redacted) { "  [MASK PRESENT]" } else { "" }))
 
+        # Header pass-through check (routes.json "forwardClientHeaders"): confirm a listed
+        # client header (e.g. anthropic-beta) arrives upstream and that reserved/injected
+        # ones (Authorization, Cookie, Proxy-Authorization) do NOT. Values are shown only
+        # for the non-secret names; auth/cookie names are logged as present/absent only.
+        $hdrLog = @()
+        foreach ($h in "anthropic-beta", "anthropic-version", "Authorization", "Cookie", "Proxy-Authorization") {
+            $hv = [string]$req.Headers[$h]
+            if ([string]::IsNullOrWhiteSpace($hv)) {
+                $hdrLog += "$h=<absent>"
+            }
+            elseif ($h -eq "anthropic-beta" -or $h -eq "anthropic-version") {
+                $hdrLog += "$h=$hv"
+            }
+            else {
+                $hdrLog += "$h=<present>"
+            }
+        }
+        Write-Host ("   headers: {0}" -f ($hdrLog -join "  "))
+
         if ($stream) {
             Send-Sse $res $model
         }

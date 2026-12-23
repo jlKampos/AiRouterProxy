@@ -144,7 +144,8 @@ and the route key is selected by `keyRef`:
         "maxBodySize": 134217728,                     // 128 MB (routes.json "maxBodySize"); 0/omission = Proxy.MaxBodySize (20 MB)
         "headers": {                                  // static headers merged into every request
           "anthropic-version": "2023-06-01"           // required by the Anthropic API
-        }
+        },
+        "forwardClientHeaders": ["anthropic-beta"]    // client headers copied verbatim to the upstream
       }
     ]
   }
@@ -178,6 +179,8 @@ Rules:
   **before** the buffer is allocated, so the exposure is limited to whoever already holds a
   local key.
 - `headers` (optional) adds **static headers** to every request forwarded along the route — e.g. the `anthropic-version` header the Anthropic API requires. Reserved headers the proxy sets itself (`Authorization`, `Content-Type`, `Accept`, ...) are **never overridden** — the proxy's credentials and content framing always win. Supports hot reload (edit `routes.json`, no restart).
+- `forwardClientHeaders` (optional, `string[]`) whitelists **client request headers** to copy verbatim to the upstream (e.g. `"anthropic-beta"` on the `/anthropic` route — a per-request value the client sends, for which a static one-size-fits-all value does not exist). The whitelist is an **admin decision**: only the listed names are ever copied, everything else stays on the client. Matching is **case-insensitive**; multiple client values are joined with `,`. **Fail-closed whitelist:** reserved headers the proxy injects itself or that are hop-by-hop/framing (`Authorization`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Accept`, `Host`, `Connection`, `Cookie`, `Proxy-Authorization`, `TE`, `Trailer`, `Upgrade`, `Keep-Alive`) are never copied, empty/whitespace names and values are skipped, and **static route headers (`headers`) always win** — a forwarded client header never overwrites one the route already set. `x-request-id` does not need to be listed: the proxy forwards it on every request anyway. Absent or `[]` = current behavior (nothing extra is forwarded). Supports hot reload (edit `routes.json`, no restart).
+  - **Verificação manual (offline, sem chaves):** 1) corre `scripts/mock-anthropic.ps1` (mock local em `http://localhost:9999`, não exige conta/chave); 2) numa rota com `forwardClientHeaders: ["anthropic-beta"]` e upstream apontado para o mock, envia um pedido `/v1/messages` com o header do cliente `anthropic-beta: <valor>` e um reservado (ex.: `Cookie: x=1`); 3) confirma no log do mock que `anthropic-beta` chegou com o valor enviado e que **nenhum** header reservado (Cookie, etc.) chegou. O mock rejeita faltas de `anthropic-version`/`Authorization` com 400/401, provando que o header estático da rota (`headers`) chega — é aplicado **antes** do forwarding (`RouteHeaders.Apply` → `ApplyClientForwarding`) — e que a chave da rota chega, pois o proxy **injeta o `Authorization` depois** (`Bearer <upstreamKey>`); sendo reservado, esse nome nunca é reencaminhado a partir do cliente.
 
 ## redaction.json
 
@@ -325,7 +328,7 @@ v1 is the current interface; the legacy endpoints below still work unchanged:
 ```powershell
 # admin API v1 (current)
 curl.exe --ssl-no-revoke https://localhost:4000/admin/api/v1/status -H "Authorization: Bearer <LocalKey>"
-# {"status":"ok","version":"2.8.0","routes":N,"redactionEnabled":true,...}
+# {"status":"ok","version":"2.9.0","routes":N,"redactionEnabled":true,...}
 
 curl.exe --ssl-no-revoke https://localhost:4000/admin/api/v1/routes -H "Authorization: Bearer <LocalKey>"
 # the current route table (key refs, never key values)
@@ -335,7 +338,7 @@ curl.exe --ssl-no-revoke https://localhost:4000/admin/api/v1/keys -H "Authorizat
 
 # legacy endpoints (still available, same answers)
 curl.exe --ssl-no-revoke https://localhost:4000/admin/health -H "Authorization: Bearer <LocalKey>"
-# {"status":"ok","version":"2.8.0",...}
+# {"status":"ok","version":"2.9.0",...}
 
 curl.exe --ssl-no-revoke https://localhost:4000/admin/endpoints -H "Authorization: Bearer <LocalKey>"
 # routes + allowed paths + current redaction flags (including exemptBase64)

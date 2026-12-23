@@ -97,7 +97,7 @@ non-sensitive content passing through untouched:
 - Admin Blazor dashboard (`/admin/ui`) + admin REST API v1 (`/admin/api/v1/*`) - both protected by
   the primary local key only (`/admin/*`)
 - Windows Service (`AIRouterProxy`, port 4000)
-- Versioned via assembly info (SemVer, e.g. 2.8.0); reported by /admin/health
+- Versioned via assembly info (SemVer, e.g. 2.9.0); reported by /admin/health
 
 ## Structure
 
