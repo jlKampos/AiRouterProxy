@@ -506,14 +506,14 @@ public sealed class ProxyMiddleware
                 {
                     // Incremental SSE: the notice is streamed in just before "[DONE]" without
                     // buffering the response body (only the current event is held back).
-                    var notice = RedactionNotice.Build(redactionCount, redactionKinds, options.Redaction.WarnTemplate, redactionPreviews);
+                    var notice = RedactionNotice.Build(redactionCount, redactionKinds, options.Redaction.WarnTemplate, redactionPreviews, RedactionNotice.DestinationFor(activeRoute?.Upstream ?? options.Upstream));
                     await using var sseStream = await upstreamResponse.Content.ReadAsStreamAsync(context.RequestAborted);
                     await SseStreamProcessor.ProcessAsync(sseStream, context.Response.Body, notice, context.RequestAborted);
                 }
                 else if (mediaType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
                 {
                     var fullBody = await upstreamResponse.Content.ReadAsByteArrayAsync(context.RequestAborted);
-                    var notice = RedactionNotice.Build(redactionCount, redactionKinds, options.Redaction.WarnTemplate, redactionPreviews);
+                    var notice = RedactionNotice.Build(redactionCount, redactionKinds, options.Redaction.WarnTemplate, redactionPreviews, RedactionNotice.DestinationFor(activeRoute?.Upstream ?? options.Upstream));
                     var injected = NoticeInjector.Inject(fullBody, mediaType, notice);
                     await context.Response.Body.WriteAsync(injected ?? fullBody, context.RequestAborted);
                 }

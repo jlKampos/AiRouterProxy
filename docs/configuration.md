@@ -1,4 +1,4 @@
-# Configuration
+﻿# Configuration
 
 [← Back to README](../README.md)
 
@@ -202,7 +202,7 @@ Both are watched (hot reload), so edits apply without a restart.
       "enabled": true,              // master switch for redaction
       "mask": "••••••",             // fixed hidden text (never reveals the real length)
       "notifyInResponse": true,     // appends a visible notice to the model response (SSE/JSON)
-      "warnTemplate": "",           // optional notice template - placeholders: {Count}, {Kinds}, {Previews}
+      "warnTemplate": "",           // optional notice template - placeholders: {Count}, {Kinds}, {Previews}, {Destination}
       "detect": {
         "byFieldName": true,        // value of properties named api_key, password, token, senha...
         "byFormats": true,          // known formats: sk-, ghp_, AIza, JWT, Bearer, PEM...
@@ -328,7 +328,7 @@ v1 is the current interface; the legacy endpoints below still work unchanged:
 ```powershell
 # admin API v1 (current)
 curl.exe --ssl-no-revoke https://localhost:4000/admin/api/v1/status -H "Authorization: Bearer <LocalKey>"
-# {"status":"ok","version":"2.9.0","routes":N,"redactionEnabled":true,...}
+# {"status":"ok","version":"2.9.1","routes":N,"redactionEnabled":true,...}
 
 curl.exe --ssl-no-revoke https://localhost:4000/admin/api/v1/routes -H "Authorization: Bearer <LocalKey>"
 # the current route table (key refs, never key values)
@@ -338,7 +338,7 @@ curl.exe --ssl-no-revoke https://localhost:4000/admin/api/v1/keys -H "Authorizat
 
 # legacy endpoints (still available, same answers)
 curl.exe --ssl-no-revoke https://localhost:4000/admin/health -H "Authorization: Bearer <LocalKey>"
-# {"status":"ok","version":"2.9.0",...}
+# {"status":"ok","version":"2.9.1",...}
 
 curl.exe --ssl-no-revoke https://localhost:4000/admin/endpoints -H "Authorization: Bearer <LocalKey>"
 # routes + allowed paths + current redaction flags (including exemptBase64)
@@ -370,8 +370,11 @@ endpoints:
   the page itself; calling any operation still requires the primary local key).
 
 When a request is censored the response carries `X-AIRouter-Redacted: <count>` and, if
-`notifyInResponse` is set, a visible **one-line** notice (e.g. `⚠️ **Proxy notice:** 4 sensitive
-values were redacted before reaching the AI Router (OpenAI key × 4).`). The category summary is
+`notifyInResponse` is set, a visible **one-line** notice whose destination is the active route's
+upstream host (e.g. `⚠️ **Proxy notice:** 4 sensitive values were redacted before reaching
+api.anthropic.com (OpenAI key × 4).` on a route pointing to Anthropic; the default AI Router
+route keeps `before reaching the AI Router`). `warnTemplate` also supports the `{Destination}`
+placeholder (same value). The category summary is
 the only detail: the notice has no "Detected values" list and never shows any part of the value.
 Use the header and the notice to confirm a redaction rule behaves as expected.
 
