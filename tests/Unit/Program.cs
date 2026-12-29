@@ -1690,6 +1690,33 @@ class Program
 
         var templated = RedactionNotice.Build(3, "GitHub token \u00d7 3", "T {Count} | {Kinds} | {Previews}", previews);
         CheckTrue("notice template placeholders", () => templated == "T 3 | GitHub token \u00d7 3 | OpenAI key detected");
+
+        // Destination: upstream host of the active route; default AI Router host -> "the AI Router".
+        CheckTrue("destination anthropic host", () => RedactionNotice.DestinationFor("https://api.anthropic.com") == "api.anthropic.com");
+        CheckTrue("destination openrouter host with path", () => RedactionNotice.DestinationFor("https://openrouter.ai/api") == "openrouter.ai");
+        CheckTrue("destination default AI Router host", () => RedactionNotice.DestinationFor("https://api.airrouter.ch") == "the AI Router");
+        CheckTrue("destination null/empty/invalid -> null", () =>
+            RedactionNotice.DestinationFor(null) is null
+            && RedactionNotice.DestinationFor("") is null
+            && RedactionNotice.DestinationFor("   ") is null
+            && RedactionNotice.DestinationFor("not-a-url") is null);
+        CheckTrue("destination case-insensitive AI Router", () => RedactionNotice.DestinationFor("https://API.AIRROUTER.CH") == "the AI Router");
+        CheckTrue("destination strips userinfo/port/path", () => RedactionNotice.DestinationFor("https://user:pass@api.anthropic.com:8443/x") == "api.anthropic.com");
+        CheckTrue("destination non-http scheme -> null", () => RedactionNotice.DestinationFor("file:///c:/x") is null);
+        CheckTrue("destination FQDN trailing dot AI Router", () => RedactionNotice.DestinationFor("https://api.airrouter.ch.") == "the AI Router");
+        CheckTrue("destination FQDN trailing dot other host", () => RedactionNotice.DestinationFor("https://api.anthropic.com.") == "api.anthropic.com");
+
+        var routed = RedactionNotice.Build(1, "API key \u00d7 1", null, null, "api.anthropic.com");
+        CheckTrue("notice routed destination", () => routed.Contains("before reaching api.anthropic.com")
+            && !routed.Contains("AI Router"));
+
+        CheckTrue("notice default destination compat", () => singular.Contains("before reaching the AI Router"));
+
+        var whitespaceDestination = RedactionNotice.Build(1, "K \u00d7 1", null, null, "   ");
+        CheckTrue("notice whitespace destination falls back", () => whitespaceDestination.Contains("before reaching the AI Router"));
+
+        var templatedDestination = RedactionNotice.Build(1, "K \u00d7 1", "X to {Destination}", null, "openrouter.ai");
+        CheckTrue("notice template destination placeholder", () => templatedDestination == "X to openrouter.ai");
     }
 
     static int CountOccurrences(string haystack, string needle)

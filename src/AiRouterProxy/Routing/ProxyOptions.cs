@@ -124,8 +124,10 @@ public sealed class RedactionOptions
     public bool NotifyInResponse { get; set; } = true;
 
     /// <summary>
-    /// Optional template for the notice; supports {Count} (number of occurrences) and
-    /// {Kinds} (summary of categories). Empty/missing = default text.
+    /// Optional template for the notice; supports {Count} (number of occurrences),
+    /// {Kinds} (summary of categories), {Previews} (redaction previews) and
+    /// {Destination} (upstream host of the active route, or "the AI Router" by default).
+    /// Empty/missing = default text.
     /// </summary>
     public string? WarnTemplate { get; set; }
 

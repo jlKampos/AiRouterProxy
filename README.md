@@ -1,10 +1,10 @@
-# AiRouterProxy — Security Gateway for AI Coding Agents
+﻿# AiRouterProxy — Security Gateway for AI Coding Agents
 
 *Your AI agent can read your code. It doesn't need to expose your secrets.*
 
 Local HTTPS proxy for the AI Router with a **multi-upstream router**: a per-path route table
 forwards to several OpenAI-compatible providers, each with its own key.
-**Current version:** 2.9.0 ([releases](https://github.com/jlKampos/AiRouterProxy/releases)).
+**Current version:** 2.9.1 ([releases](https://github.com/jlKampos/AiRouterProxy/releases)).
 
 ☕ Found this useful? [**Support the project**](https://buymeacoffee.com/jlkampos) with a coffee — every cup keeps the redaction growing.
 
@@ -104,7 +104,7 @@ Full guide: [`docs/docker.md`](docs/docker.md).
 5. **Verify.** With the primary local key:
    ```powershell
    curl.exe --ssl-no-revoke https://localhost:4000/admin/api/v1/status -H "Authorization: Bearer <LocalKey>"
-   # {"status":"ok","version":"2.9.0","routes":N,"redactionEnabled":true,...}
+   # {"status":"ok","version":"2.9.1","routes":N,"redactionEnabled":true,...}
    ```
 
 ## Admin dashboard
